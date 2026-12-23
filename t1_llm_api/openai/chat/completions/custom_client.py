@@ -43,7 +43,37 @@ class CustomOpenAIClient(BaseOpenAIClient):
         # - Parse response
         # - Print response to console
         # - Return ASSISTANT message
-        raise NotImplementedError
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": self._api_key
+        }
+
+        messages_dict = [
+            {"role": Role.SYSTEM, "content": self.system_prompt},
+            *[message.to_dict() for message in messages]
+        ]
+
+        payload = {
+            "model": self._model_name,
+            "messages": messages_dict
+        }
+
+        res = requests.post(
+            url = self._endpoint,
+            headers = headers,
+            json = payload
+        )
+
+        if res.status_code == 200:
+            output = res.json()
+            choices = output.get("choices", [])
+            if choices:
+                content = choices[0].get("message", {}).get("content")
+                print(content)
+                return Message(role=Role.ASSISTANT, content=content)
+            raise ValueError("No choice present in the response")
+        else:
+            raise Exception(f"HTTP {res.status_code}: {res.text}")
 
     async def stream_response(self, messages: list[Message], **kwargs) -> Message:
         """
@@ -73,4 +103,59 @@ class CustomOpenAIClient(BaseOpenAIClient):
         # - Parse response
         # - Print chunks to console
         # - Return ASSISTANT message
-        raise NotImplementedError
+
+        headers = [
+            "Content-Type: application/json",
+            f"Authorization: Bearer ${self.api_key}"
+        ]
+
+        messages_dict = [
+            {"role": Role.SYSTEM, "content": self.system_prompt},
+            *[message.to_dict() for message in messages]
+        ]
+
+        payload = {
+            "model": self._model_name,
+            "messages": messages_dict
+        }
+
+        final_response = []
+
+        async with aiohttp.ClientSession() as session:
+            async with session.post(url=self._endpoint, headers=headers, json=payload) as res:
+                if res.status == 200:
+                    async for line in res.content:
+                        line_str = line.decode('utf-8').strip()
+                        if line_str.startswith('data: '):
+                            chunk = line_str[6:].strip()
+                            if chunk == '[DONE]':
+                                print()
+                            else:
+                                content = self._parse_content(chunk)
+                                print(content)
+                                final_response.append(content)
+                else:
+                    error = await res.text()
+                    print(f'response {res.status} error: {error}')
+
+                return Message(role=Role.ASSISTANT, content=''.join(final_response))
+
+    def _parse_content(self, data: str):
+        """
+        Extract content from a streaming data chunk.
+
+        Parses the JSON data from an SSE chunk and extracts the content delta.
+
+        Args:
+            data (str): The JSON string from the SSE data field.
+
+        Returns:
+            str: The content text from the chunk, or empty string if no content.
+        """
+        content = json.loads(data)
+        if choice := content.get('choices'):
+            delta = choice[0].get('delta', {})
+            return delta.get('content', '')
+        return ''
+
+

@@ -34,7 +34,10 @@ class OpenAIClient(BaseOpenAIClient):
         # Add OpenAI and AsyncOpenAI clients https://github.com/openai/openai-python?tab=readme-ov-file#usage
         # (In readme you can find samples with both of these clients)
         # Useful link with request/response samples https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create
-        raise NotImplementedError
+
+        super().__init__(endpoint, model_name, system_prompt, api_key)
+        self._client = OpenAI(api_key=api_key)
+        self._async_client = AsyncOpenAI(api_key=api_key)
 
     def response(self, messages: list[Message], **kwargs) -> Message:
         """
@@ -56,7 +59,18 @@ class OpenAIClient(BaseOpenAIClient):
         # - Call client
         # - Print response to console
         # - Return ASSISTANT message
-        raise NotImplementedError
+        message_dict = [
+            {"role": "system", "content": self._system_prompt},
+            *[message.to_dict() for message in messages]
+        ]
+        completion = self._client.chat.completions.create(
+            model=self._model_name,
+            messages=message_dict
+        )
+        
+        res = completion.choices[0].message.content
+        print(res)
+        return Message(role=Role.ASSISTANT, content=res)
 
     async def stream_response(self, messages: list[Message], **kwargs) -> Message:
         """
@@ -82,4 +96,23 @@ class OpenAIClient(BaseOpenAIClient):
         # - Handle stream with chunks
         # - Print response to console
         # - Return ASSISTANT message
-        raise NotImplementedError
+        messages_dicts = [
+            {"role": "system", "content": self._system_prompt},
+            *[message.to_dict() for message in messages]
+        ]
+
+        content = []
+
+        completion_stream = await self._async_client.chat.completions.create(
+            model=self._model_name,
+            stream=True,
+            messages=messages_dicts
+        )
+
+        async for chunk in completion_stream:
+            if delta_content := chunk.choices[0].delta.content:
+                content.append(delta_content)
+                print(delta_content, end='')
+
+        print()
+        return Message(role=Role.ASSISTANT, content="".join(content))

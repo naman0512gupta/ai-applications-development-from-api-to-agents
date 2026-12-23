@@ -21,4 +21,27 @@ async def start(stream: bool, client: AIClient) -> None:
                       If False, use synchronous responses (complete response at once).
         client (AIClient): The AI client instance to use for generating responses.
     """
-    raise NotImplementedError
+    conversation = Conversation()
+
+    print("Hi, how can I help you? Type your question or 'exit' to quit")
+    while True:
+        user_input = input("-> ").strip()
+
+        if user_input == "exit":
+            print("Thank you. Goodbye!")
+            break
+
+        conversation.add_message(
+            Message(
+                Role.USER,
+                user_input
+            )
+        )
+        print("🤖: ", end="")
+        if stream:
+            ai_message = await client.stream_response(conversation.get_messages())
+        else:
+            ai_message = client.response(conversation.get_messages())
+
+        conversation.add_message(ai_message)
+

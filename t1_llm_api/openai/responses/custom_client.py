@@ -43,7 +43,36 @@ class CustomOpenAIResponsesClient(BaseOpenAIClient):
         # - Parse response
         # - Print response to console
         # - Return ASSISTANT message
-        raise NotImplementedError
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {self._api_key}"
+        }
+
+        payload = {
+            "instructions": self._system_prompt,
+            "input": [message.to_dict() for message in messages],
+            "model": self._model_name
+        }
+
+        res = requests.post(
+            url=self._endpoint, 
+            headers=headers,
+            json=payload
+        )
+
+        if res.status_code == 200:
+            data = res.json()
+            output = data.get('output', [])
+            for item in output:
+                if item.get("type") == "message":
+                    content = item.get('content', [])
+                    for chunk in content:
+                        if chunk.get("type") == "output_text":
+                            text = chunk.get('text', '')
+                            print(text)
+                            return Message(role=Role.ASSISTANT, content=text)
+        else:
+            raise Exception(f"HTTP {res.status_code}: {res.text}")
 
     async def stream_response(self, messages: list[Message], **kwargs) -> Message:
         """
@@ -73,4 +102,36 @@ class CustomOpenAIResponsesClient(BaseOpenAIClient):
         # - Parse response
         # - Print chunks to console
         # - Return ASSISTANT message
-        raise NotImplementedError
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {self._api_key}"
+        }
+
+        payload = {
+            "instructions": self._system_prompt,
+            "input": [message.to_dict() for message in messages],
+            "model": self._model_name,
+            "stream": True
+        }
+
+        connector = aiohttp.TCPConnector(ssl=False)
+        async with aiohttp.ClientSession() as session:
+            async with session.post(url=self._endpoint, headers=headers, json=payload) as res:
+                if res.status == 200:
+                    content = []
+                    async for line in res.content:
+                        line_str = line.decode('utf-8').strip()
+                        if line_str.startswith('data: '):
+                            data = json.loads(line_str[6:])
+                            datatype = data.get('type')
+                            if datatype == 'response.output_text.delta':
+                                chunk = data.get('delta','')
+                                print(chunk, end='')
+                                content.append(chunk)
+                else:
+                    error_text = await res.text()
+                    print(f"{res.status} {error_text}")
+
+        print()
+        return Message(role=Role.ASSISTANT, content=''.join(content))
+
